@@ -6,7 +6,7 @@ plugins {
 
 keiyoushi {
     name = "Komga"
-    versionCode = 78
+    versionCode = 79
     contentWarning = ContentWarning.SAFE
 
     source {
@@ -31,4 +31,8 @@ keiyoushi {
 
 dependencies {
     implementation("org.apache.commons:commons-text:1.11.0")
+}
+
+tasks.matching { it.name.startsWith("ksp") && it.name.contains("UnitTest") }.configureEach {
+    enabled = false
 }

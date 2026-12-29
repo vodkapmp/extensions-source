@@ -213,8 +213,51 @@ class Komga(
         fetchChapters: Boolean,
     ): SMangaUpdate = SMangaUpdate(
         manga = { if (fetchDetails) getMangaDetails(manga) else manga },
-        chapters = { if (fetchChapters) getChapterList(manga) else chapters },
+        chapters = {
+            if (!fetchChapters) {
+                chapters
+            } else {
+                val seriesId = manga.url.seriesIdOrNull()
+                val base = baseUrl
+                val snapshot = seriesId?.takeIf { base.isNotBlank() }?.let { latestSeriesSnapshot(base) }
+                val snapshotLastModified = snapshot?.get(seriesId)
+
+                val skip = seriesId != null &&
+                    !seriesUpdateCache.shouldFetchChapters(true, base, seriesId, snapshotLastModified)
+                if (skip) {
+                    chapters
+                } else {
+                    val updated = getChapterList(manga)
+                    if (seriesId != null && snapshotLastModified != null) {
+                        seriesUpdateCache.markFetched(base, seriesId, snapshotLastModified)
+                    }
+                    updated
+                }
+            }
+        },
     )
+
+    private val seriesUpdateCache by lazy {
+        SeriesUpdateCache(
+            load = {
+                preferences.getString(PREF_SERIES_UPDATE_CACHE, null)
+                    ?.parseAs<Map<String, SeriesUpdateState>>()
+                    .orEmpty()
+            },
+            save = { states ->
+                preferences.edit().putString(PREF_SERIES_UPDATE_CACHE, states.toJsonString()).apply()
+            },
+        )
+    }
+
+    private suspend fun latestSeriesSnapshot(baseUrl: String): Map<String, String>? = seriesUpdateCache.snapshot(baseUrl) {
+        val series = client.get("$baseUrl/api/v1/series/latest?unpaged=true", Fetch.XHR)
+            .parseAs<PageWrapperDto<SeriesLastModifiedDto>>()
+            .content
+        // Older/partial payloads without timestamps must not be cached as fresh.
+        check(series.isEmpty() || series.any { it.lastModified != null })
+        series.mapNotNull { dto -> dto.lastModified?.let { dto.id to it } }.toMap()
+    }
 
     override fun getMangaUrl(manga: SManga) = manga.url.replace("/api/v1", "")
 
@@ -590,5 +633,6 @@ private const val PREF_LIBRARY_LIST = "library_list"
 private const val PREF_DEFAULT_LIBRARIES = "Default libraries"
 private const val PREF_CHAPTER_NAME_TEMPLATE = "Chapter name template"
 private const val PREF_CHAPTER_NAME_TEMPLATE_DEFAULT = "{number} - {title} ({size})"
+private const val PREF_SERIES_UPDATE_CACHE = "series_update_cache"
 
 private val SUPPORTED_IMAGE_TYPES = listOf("image/jpeg", "image/png", "image/gif", "image/webp", "image/jxl", "image/heif", "image/avif")

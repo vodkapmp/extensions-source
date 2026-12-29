@@ -200,6 +200,12 @@ class CollectionDto(
 )
 
 @Serializable
+class SeriesLastModifiedDto(
+    val id: String,
+    val lastModified: String? = null,
+)
+
+@Serializable
 class ReadListDto(
     val id: String,
     val name: String,
